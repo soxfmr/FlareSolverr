@@ -9,6 +9,9 @@ name: Build Custom Chromium (Self-Hosted Runner)
 # First cold build: several hours depending on CPU count.
 # Subsequent builds of the same version: minutes (ccache hits).
 # Version upgrade: gclient sync only (no full re-fetch).
+# NOTE: This workflow builds a single arch (whatever the self-hosted runner
+# is). For the canonical multi-arch (amd64 + arm64) stealth Chromium build,
+# see build-chromium-split.yml, which is what release-docker.yml consumes.
 
 on:
   schedule:
