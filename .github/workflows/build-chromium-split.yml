@@ -113,13 +113,18 @@ jobs:
   # builds. This workflow is fast on warm ccache (cache keyed on version+target).
   build:
     needs: fetch-source
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch.runner }}
     timeout-minutes: 350
     strategy:
       matrix:
         target:
           - name: chrome
           - name: chromedriver
+        arch:
+          - name: amd64
+            runner: ubuntu-latest
+          - name: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
@@ -139,8 +144,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ github.sha }}
+          key: ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ matrix.arch.name }}-${{ github.sha }}
           restore-keys: |
+            ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ matrix.arch.name }}-
             ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-
             ccache-${{ needs.fetch-source.outputs.chromium_version }}-
 
@@ -181,7 +187,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target.name }}
+          name: ${{ matrix.target.name }}-${{ matrix.arch.name }}
           path: /tmp/${{ matrix.target.name }}.tar.gz
           retention-days: 1
 
@@ -192,7 +198,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ github.sha }}
+          key: ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ matrix.arch.name }}-${{ github.sha }}
 
   # Stage 3: Assemble final Docker image
   assemble:
