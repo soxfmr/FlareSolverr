@@ -16,7 +16,7 @@ Debian's `chromium 150.0.7871.46-1~deb13u1` for `aarch64` hits a `CHECK()`/`SIGT
 - Added an `arch` matrix dimension (`amd64` on `ubuntu-latest`, `arm64` on `ubuntu-24.04-arm`) to the `build` job, so each of `chrome` and `chromedriver` builds for both arches (4 jobs total).
 - Made artifact names and ccache keys arch-aware (`chrome-amd64`, `chrome-arm64`, `chromedriver-amd64`, `chromedriver-arm64`).
 - Rewrote the `assemble` stage to: assemble per-arch binary sets, smoke-test each built `chrome --version` under the target arch's container, push per-arch tags (`:latest-amd64`, `:latest-arm64`, `:<version>-amd64`, `:<version>-arm64`), then merge them into a multi-arch `:latest` and `:<version>` manifest via `docker buildx imagetools`.
-- The smoke-test step exists specifically to catch this regression class: a binary that crashes on headless startup fails the step and `:latest` is not updated.
+- The smoke-test step runs `chrome --version` under each arch's QEMU emulation, catching wrong-arch artifacts, corrupted binaries, and emulation failures. It does NOT exercise the headless launch path, so it would not catch a startup-time SIGTRAP — but that regression class is now prevented structurally, since arm64 no longer falls back to the Debian chromium package at all.
 
 ### `.github/workflows/release-docker.yml`
 - Line 99: `linux/arm64/v8` now resolves `CHROMIUM_STEALTH_IMAGE` to the multi-arch `chromium-stealth:latest` instead of the Debian fallback (`python:3.13-slim-trixie`). `linux/386` and `linux/arm/v7` keep the Debian fallback.

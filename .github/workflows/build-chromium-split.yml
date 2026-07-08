@@ -234,11 +234,15 @@ jobs:
             echo "=== ${ARCH} ==="; ls -la /tmp/chromium-bin-${ARCH}/opt/chromium/
           done
 
-      - name: Smoke-test built binaries (reject startup-crashing builds)
+      - name: Smoke-test built binaries (verify arch + integrity under emulation)
         run: |
-          # This guard exists specifically to catch the chromium-150-arm64-style
-          # regression: a binary that SIGTRAPs on headless startup. If a future
-          # build crashes like that, this step fails and :latest is not updated.
+          # Verifies each built chrome binary is a valid executable that runs
+          # under its target arch's QEMU emulation: catches wrong-arch
+          # artifacts, truncated/corrupted binaries, and emulation failures.
+          # Note: `--version` does NOT exercise the headless launch path, so
+          # it will not catch a startup-time CHECK/SIGTRAP (the chromium-150
+          # arm64 class). That class is prevented structurally by routing
+          # arm64 to this source-built stealth image instead of Debian's pkg.
           for ARCH in amd64 arm64; do
             BIN=/tmp/chromium-bin-${ARCH}/opt/chromium/chrome
             echo "--- smoke test: ${ARCH} chrome --version ---"
