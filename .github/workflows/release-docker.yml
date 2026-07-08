@@ -96,7 +96,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            CHROMIUM_STEALTH_IMAGE=${{ matrix.platform == 'linux/amd64' && 'ghcr.io/smeinecke/chromium-stealth:latest' || 'python:3.13-slim-trixie' }}
+            CHROMIUM_STEALTH_IMAGE=${{ ((matrix.platform == 'linux/amd64' || matrix.platform == 'linux/arm64/v8') && 'ghcr.io/smeinecke/chromium-stealth:latest') || 'python:3.13-slim-trixie' }}
 
       - name: Export digest
         if: github.event_name != 'pull_request'
