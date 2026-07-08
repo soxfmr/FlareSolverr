@@ -200,7 +200,7 @@ jobs:
           path: ~/.ccache
           key: ccache-${{ needs.fetch-source.outputs.chromium_version }}-${{ matrix.target.name }}-${{ matrix.arch.name }}-${{ github.sha }}
 
-  # Stage 3: Assemble final Docker image
+  # Stage 3: Assemble per-arch runtime images, then merge into multi-arch manifest
   assemble:
     needs: [fetch-source, build]
     runs-on: ubuntu-latest
@@ -212,8 +212,11 @@ jobs:
         with:
           path: /tmp/artifacts
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3.6.0
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v3.10.0
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -222,21 +225,53 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Assemble binaries
+      - name: Assemble binaries (per arch)
         run: |
-          mkdir -p /tmp/chromium-bin/opt/chromium
-          tar xzf /tmp/artifacts/chrome/chrome.tar.gz       -C /tmp/chromium-bin/opt/chromium
-          tar xzf /tmp/artifacts/chromedriver/chromedriver.tar.gz -C /tmp/chromium-bin/opt/chromium
-          ls -la /tmp/chromium-bin/opt/chromium/
+          for ARCH in amd64 arm64; do
+            mkdir -p /tmp/chromium-bin-${ARCH}/opt/chromium
+            tar xzf /tmp/artifacts/chrome-${ARCH}/chrome.tar.gz           -C /tmp/chromium-bin-${ARCH}/opt/chromium
+            tar xzf /tmp/artifacts/chromedriver-${ARCH}/chromedriver.tar.gz -C /tmp/chromium-bin-${ARCH}/opt/chromium
+            echo "=== ${ARCH} ==="; ls -la /tmp/chromium-bin-${ARCH}/opt/chromium/
+          done
 
-      - name: Build and push runtime image
-        uses: docker/build-push-action@v5
-        with:
-          context: /tmp/chromium-bin
-          file: ${{ github.workspace }}/chromium-patches/Dockerfile.runtime
-          push: true
-          build-args: |
-            CHROMIUM_VERSION=${{ needs.fetch-source.outputs.chromium_version }}
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.fetch-source.outputs.chromium_version }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+      - name: Smoke-test built binaries (reject startup-crashing builds)
+        run: |
+          # This guard exists specifically to catch the chromium-150-arm64-style
+          # regression: a binary that SIGTRAPs on headless startup. If a future
+          # build crashes like that, this step fails and :latest is not updated.
+          for ARCH in amd64 arm64; do
+            BIN=/tmp/chromium-bin-${ARCH}/opt/chromium/chrome
+            echo "--- smoke test: ${ARCH} chrome --version ---"
+            docker run --rm --platform linux/${ARCH} \
+              -v "${BIN}:/chrome:ro" \
+              --entrypoint /chrome \
+              debian:trixie-slim --version || { echo "smoke test FAILED for ${ARCH}"; exit 1; }
+          done
+
+      - name: Build and push per-arch runtime images
+        run: |
+          for ARCH in amd64 arm64; do
+            PLATFORM="linux/${ARCH}"
+            # arm64's v8 variant is what buildx expects in --platform
+            docker buildx build \
+              --platform "${PLATFORM}" \
+              -f ${{ github.workspace }}/chromium-patches/Dockerfile.runtime \
+              --build-arg CHROMIUM_VERSION=${{ needs.fetch-source.outputs.chromium_version }} \
+              -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-${ARCH} \
+              -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.fetch-source.outputs.chromium_version }}-${ARCH} \
+              --push \
+              /tmp/chromium-bin-${ARCH}
+          done
+
+      - name: Merge per-arch tags into multi-arch manifest
+        run: |
+          for TAG in latest ${{ needs.fetch-source.outputs.chromium_version }}; do
+            docker buildx imagetools create \
+              -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG} \
+              ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG}-amd64 \
+              ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG}-arm64
+          done
+
+      - name: Inspect multi-arch manifest
+        run: |
+          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
